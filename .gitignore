@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+*.spec
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Phantom local data (should never be committed)
+.phantom/
+
+# OS / editor
+.DS_Store
+*.swp
