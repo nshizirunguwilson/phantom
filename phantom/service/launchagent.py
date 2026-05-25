@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import os
 import pwd
-import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from ..storage import store
@@ -24,13 +24,16 @@ SERVICE_TARGET = f"system/{LABEL}"
 
 # --- locating things ------------------------------------------------------
 
-def phantom_bin() -> str:
-    found = shutil.which("phantom")
-    if found:
-        return found
-    # Fallback: re-run this interpreter against the package module.
-    import sys
-    return f"{sys.executable} -m phantom.main"
+def program_args() -> list[str]:
+    """The ProgramArguments for the daemon — independent of root's PATH.
+
+    For a PyInstaller binary, sys.executable *is* phantom. For a pip/venv
+    install, invoke the module via the same interpreter so it resolves the
+    package without relying on a ``phantom`` script being on PATH.
+    """
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "run"]
+    return [sys.executable, "-m", "phantom.main", "run"]
 
 
 def _template_path() -> Path:
@@ -56,9 +59,10 @@ def user_phantom_home(user: str | None = None) -> Path:
 
 def render_plist(home: Path, user: str) -> str:
     logs = home / "logs"
+    args_xml = "\n".join(f"        <string>{a}</string>" for a in program_args())
     return _template_path().read_text(encoding="utf-8").format(
         label=LABEL,
-        phantom_bin=phantom_bin(),
+        program_args=args_xml,
         phantom_home=str(home),
         phantom_user=user,
         stdout_log=str(logs / "daemon.out.log"),
