@@ -95,6 +95,9 @@ def _atomic_write(path: Path, text: str) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
         os.replace(tmp, path)
+        # mkstemp creates 0600; relax to 0644 so state written by the root
+        # daemon stays readable by the human user's CLI.
+        os.chmod(path, 0o644)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

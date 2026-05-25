@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import socket
 import socketserver
 import threading
@@ -143,6 +144,15 @@ class Daemon:
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(str(path))
         os.chmod(str(path), 0o600)
+        # When we run as root (LaunchDaemon), the human user must still be able
+        # to connect, so hand ownership of the socket to them.
+        owner = os.environ.get("PHANTOM_USER")
+        if owner and os.geteuid() == 0:
+            try:
+                pw = pwd.getpwnam(owner)
+                os.chown(str(path), pw.pw_uid, pw.pw_gid)
+            except (KeyError, OSError):
+                pass
         srv.listen(8)
         while True:
             try:
