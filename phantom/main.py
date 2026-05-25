@@ -92,6 +92,23 @@ def _quick_status() -> None:
 
 # --- setup commands -------------------------------------------------------
 
+def _wait_for_proxy(port: int, timeout: float = 10.0) -> bool:
+    """Return True once the proxy answers a DNS query on 127.0.0.1:<port>."""
+    from dnslib import DNSRecord
+    deadline = time.time() + timeout
+    query = DNSRecord.question("example.com", "A").pack()
+    while time.time() < deadline:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.settimeout(1.5)
+                s.sendto(query, ("127.0.0.1", port))
+                s.recvfrom(4096)
+            return True
+        except OSError:
+            time.sleep(0.5)
+    return False
+
+
 @cli.command()
 def install() -> None:
     """First-time setup: blocklist, LaunchDaemon, system DNS."""
@@ -108,6 +125,8 @@ def install() -> None:
         count = blocklist_updater.update(force=True)
         console.print(f"  [green]✓[/green] {count:,} domains")
     except Exception as exc:
+        # Not fatal: with no blocklist the proxy just forwards everything,
+        # so the internet still works — it simply won't block ads yet.
         console.print(f"  [yellow]![/yellow] blocklist download failed: {exc}")
 
     if not store.settings_path().exists():
@@ -115,6 +134,18 @@ def install() -> None:
 
     console.print("→ Registering Phantom as a login service…")
     launchagent.install()
+
+    # GUARD: do not touch system DNS until the proxy is proven to answer on
+    # port 53. If it never comes up, we abort with DNS completely untouched.
+    port = int(store.get_setting("port", 53))
+    console.print(f"→ Waiting for the proxy to answer on 127.0.0.1:{port}…")
+    if not _wait_for_proxy(port):
+        console.print("[red]✗ The proxy did not start. DNS left UNCHANGED.[/red]")
+        console.print("  Check logs at "
+                      f"{home / 'logs' / 'daemon.err.log'} then retry, or run "
+                      "[bold]phantom uninstall[/bold] to remove the service.")
+        sys.exit(1)
+    console.print("  [green]✓[/green] proxy is answering")
 
     console.print("→ Setting DNS to 127.0.0.1 with AdGuard fallback…")
     mac.apply_phantom_dns()
